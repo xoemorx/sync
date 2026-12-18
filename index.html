@@ -521,7 +521,7 @@
     </div>
 
     <div class="running-banner" id="runningBanner">
-      Transmitting… keep watch close to speaker (max volume)
+      Transmitting… louder carrier + tick · keep watch on speaker (max volume)
       <div class="progress-bar"><div id="progressFill"></div></div>
     </div>
 
@@ -676,6 +676,7 @@
     let audioCtx = null;
     let gainNode = null;
     let oscNode = null;
+    let masterGain = null;
     let stopTimer = null;
     let progressTimer = null;
     let ntpOffset = 0; // ms, simulated
@@ -794,6 +795,21 @@
       return best;
     }
 
+    function playTick(ctx, dest, when) {
+      // Short sharp tick (click) each second — audible confirmation + extra energy
+      const tickOsc = ctx.createOscillator();
+      const tickGain = ctx.createGain();
+      tickOsc.type = "square";
+      tickOsc.frequency.setValueAtTime(1800, when);
+      tickOsc.frequency.exponentialRampToValueAtTime(400, when + 0.04);
+      tickGain.gain.setValueAtTime(0.55, when);
+      tickGain.gain.exponentialRampToValueAtTime(0.001, when + 0.06);
+      tickOsc.connect(tickGain);
+      tickGain.connect(dest);
+      tickOsc.start(when);
+      tickOsc.stop(when + 0.07);
+    }
+
     function startTransmission() {
       if (isRunning) return;
       try {
@@ -803,12 +819,31 @@
         return;
       }
 
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+
       const sig = SIGNALS[currentSignal];
       const carrier = settings.carrierMode === "audible" ? 1800 : getAudioCarrier(sig.freq);
 
+      // Master bus — pushed near full scale for maximum speaker drive
+      masterGain = audioCtx.createGain();
+      masterGain.gain.value = 1.0;
+      masterGain.connect(audioCtx.destination);
+
+      // Soft compressor to keep peaks hot without hard clipping
+      const compressor = audioCtx.createDynamicsCompressor();
+      compressor.threshold.value = -8;
+      compressor.knee.value = 6;
+      compressor.ratio.value = 3;
+      compressor.attack.value = 0.003;
+      compressor.release.value = 0.12;
+      compressor.connect(masterGain);
+
+      // Carrier gain (amplitude modulated)
       gainNode = audioCtx.createGain();
-      gainNode.gain.value = 0.85;
-      gainNode.connect(audioCtx.destination);
+      gainNode.gain.value = 1.0;
+      gainNode.connect(compressor);
 
       oscNode = audioCtx.createOscillator();
       oscNode.type = "sine";
@@ -818,17 +853,21 @@
 
       // Amplitude modulation: drop gain for ~200 ms each second (marker style)
       // Beast mode uses shorter, more aggressive pulses
-      const pulseLow = beastMode ? 0.05 : 0.15;
+      const pulseHigh = 1.0;
+      const pulseLow = beastMode ? 0.04 : 0.12;
       const pulseMs = beastMode ? 180 : 220;
 
-      function schedulePulse(t) {
-        if (!isRunning || !gainNode) return;
+      function schedulePulse() {
+        if (!isRunning || !gainNode || !audioCtx) return;
         const now = audioCtx.currentTime;
         gainNode.gain.cancelScheduledValues(now);
-        gainNode.gain.setValueAtTime(0.9, now);
-        gainNode.gain.linearRampToValueAtTime(pulseLow, now + 0.01);
+        gainNode.gain.setValueAtTime(pulseHigh, now);
+        gainNode.gain.linearRampToValueAtTime(pulseLow, now + 0.008);
         gainNode.gain.setValueAtTime(pulseLow, now + pulseMs / 1000);
-        gainNode.gain.linearRampToValueAtTime(0.9, now + pulseMs / 1000 + 0.02);
+        gainNode.gain.linearRampToValueAtTime(pulseHigh, now + pulseMs / 1000 + 0.015);
+
+        // Audible tick on top of the carrier
+        playTick(audioCtx, masterGain, now);
       }
 
       isRunning = true;
@@ -842,6 +881,9 @@
       let elapsed = 0;
       progressFill.style.width = "0%";
 
+      // Fire first pulse immediately
+      schedulePulse();
+
       const pulseInterval = setInterval(() => {
         if (!isRunning) { clearInterval(pulseInterval); return; }
         schedulePulse();
@@ -853,7 +895,7 @@
       // store so we can clear
       stopTimer = pulseInterval;
 
-      toast(`Transmitting ${sig.name} · max volume · place watch on speaker`);
+      toast(`Transmitting ${sig.name} · louder + tick · max device volume`);
     }
 
     function stopTransmission() {
@@ -868,10 +910,12 @@
       try {
         if (oscNode) { oscNode.stop(); oscNode.disconnect(); }
         if (gainNode) gainNode.disconnect();
+        if (masterGain) masterGain.disconnect();
         if (audioCtx && audioCtx.state !== "closed") audioCtx.close();
       } catch (_) {}
       oscNode = null;
       gainNode = null;
+      masterGain = null;
       audioCtx = null;
     }
 
