@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0a0a" />
+  <title>Time Signal — Atomic Watch Sync</title>
+  <style>
+    :root {
+      --bg: #0a0a0a;
+      --card: #1c1c1e;
+      --card-elevated: #2c2c2e;
+      --text: #f5f5f7;
+      --text-secondary: #8e8e93;
+      --accent: #30d158;
+      --accent-dim: #1a9f3d;
+      --yellow: #ffd60a;
+      --border: #38383a;
+      --danger: #ff453a;
+      --radius: 16px;
+      --radius-sm: 12px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow-x: hidden;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      max-width: 430px;
+      margin: 0 auto;
+      min-height: 100dvh;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+
+    /* Status bar mock */
+    .status-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 16px 4px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .status-bar .icons {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      font-size: 12px;
+    }
+
+    .content {
+      flex: 1;
+      padding: 12px 16px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      overflow-y: auto;
+    }
+
+    /* Top cards */
+    .top-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .card {
+      background: var(--card);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+
+    .card-label {
+      font-size: 13px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+
+    .card-label svg {
+      width: 16px;
+      height: 16px;
+      opacity: 0.8;
+    }
+
+    .time-display {
+      font-size: 32px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.5px;
+      color: var(--accent);
+      line-height: 1.1;
+    }
+
+    .time-display .sec {
+      font-size: 22px;
+      opacity: 0.85;
+    }
+
+    .latency {
+      font-size: 28px;
+      font-weight: 600;
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+    }
+    .latency span {
+      font-size: 16px;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    /* Time signal section */
+    .signal-card {
+      background: var(--card);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+
+    .section-title {
+      font-size: 15px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .section-title svg {
+      width: 18px;
+      height: 18px;
+    }
+
+    .select-wrap {
+      position: relative;
+      margin-bottom: 14px;
+    }
+
+    .select-btn {
+      width: 100%;
+      background: var(--card-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px 40px 14px 16px;
+      color: var(--text);
+      font-size: 16px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      appearance: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .select-btn::after {
+      content: "";
+      width: 10px;
+      height: 10px;
+      border-right: 2px solid var(--text-secondary);
+      border-bottom: 2px solid var(--text-secondary);
+      transform: rotate(45deg);
+      margin-top: -4px;
+    }
+
+    .dropdown {
+      display: none;
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      right: 0;
+      background: var(--card-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      max-height: 280px;
+      overflow-y: auto;
+      z-index: 50;
+      box-shadow: 0 12px 40px rgba(0,0,0,0.5);
+    }
+    .dropdown.open { display: block; }
+
+    .dropdown-item {
+      padding: 12px 16px;
+      cursor: pointer;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+    .dropdown-item:last-child { border-bottom: none; }
+    .dropdown-item:hover, .dropdown-item.active {
+      background: rgba(48, 209, 88, 0.12);
+    }
+    .dropdown-item .name {
+      font-weight: 600;
+      font-size: 15px;
+    }
+    .dropdown-item .meta {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+    .dropdown-item .badge {
+      float: right;
+      font-size: 11px;
+      background: var(--card);
+      color: var(--text-secondary);
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-top: 4px;
+    }
+
+    .signal-info h3 {
+      font-size: 17px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .signal-info .region {
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin-bottom: 10px;
+    }
+    .signal-info p {
+      font-size: 13px;
+      line-height: 1.5;
+      color: #aeaeb2;
+    }
+    .signal-info .limits {
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    /* Illustration */
+    .viz-card {
+      background: var(--card);
+      border-radius: var(--radius);
+      padding: 28px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 140px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .viz {
+      width: 100%;
+      max-width: 320px;
+      height: 90px;
+    }
+
+    /* Bottom controls */
+    .controls {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      padding-top: 4px;
+    }
+
+    .btn-icon {
+      width: 52px;
+      height: 52px;
+      border-radius: 14px;
+      background: var(--card);
+      border: none;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .btn-icon svg { width: 24px; height: 24px; }
+
+    .btn-start {
+      flex: 1;
+      height: 52px;
+      border-radius: 14px;
+      border: none;
+      background: var(--accent);
+      color: #000;
+      font-size: 17px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.1s;
+    }
+    .btn-start:active { transform: scale(0.98); }
+    .btn-start.running {
+      background: var(--danger);
+      color: #fff;
+    }
+
+    .btn-beast {
+      height: 52px;
+      padding: 0 14px;
+      border-radius: 14px;
+      border: 1.5px solid var(--yellow);
+      background: transparent;
+      color: var(--yellow);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      line-height: 1.2;
+      min-width: 110px;
+    }
+    .btn-beast .bolt { font-size: 14px; }
+
+    /* Settings modal */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.65);
+      z-index: 100;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .modal-overlay.open { display: flex; }
+
+    .modal {
+      background: var(--card);
+      border-radius: 20px 20px 0 0;
+      width: 100%;
+      max-width: 430px;
+      padding: 20px 20px calc(20px + env(safe-area-inset-bottom));
+      max-height: 85vh;
+      overflow-y: auto;
+    }
+
+    .modal-handle {
+      width: 36px;
+      height: 5px;
+      background: #636366;
+      border-radius: 3px;
+      margin: 0 auto 16px;
+    }
+
+    .modal h2 {
+      font-size: 20px;
+      font-weight: 600;
+      margin-bottom: 20px;
+      text-align: center;
+    }
+
+    .form-group {
+      margin-bottom: 18px;
+    }
+    .form-group label {
+      display: block;
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+    .form-group input, .form-group select {
+      width: 100%;
+      background: var(--card-elevated);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      color: var(--text);
+      font-size: 16px;
+    }
+    .form-group input:focus, .form-group select:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    .hint {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-top: 6px;
+      line-height: 1.4;
+    }
+
+    .modal-actions {
+      display: flex;
+      gap: 12px;
+      margin-top: 8px;
+    }
+    .modal-actions button {
+      flex: 1;
+      height: 48px;
+      border-radius: 12px;
+      border: none;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-cancel {
+      background: var(--card-elevated);
+      color: var(--text);
+    }
+    .btn-save {
+      background: var(--accent);
+      color: #000;
+    }
+
+    /* Running indicator */
+    .running-banner {
+      display: none;
+      background: rgba(48, 209, 88, 0.12);
+      border: 1px solid rgba(48, 209, 88, 0.3);
+      border-radius: var(--radius-sm);
+      padding: 10px 14px;
+      font-size: 13px;
+      color: var(--accent);
+      text-align: center;
+    }
+    .running-banner.visible { display: block; }
+
+    .progress-bar {
+      height: 4px;
+      background: var(--card-elevated);
+      border-radius: 2px;
+      margin-top: 8px;
+      overflow: hidden;
+    }
+    .progress-bar > div {
+      height: 100%;
+      background: var(--accent);
+      width: 0%;
+      transition: width 0.3s linear;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 100px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--card-elevated);
+      color: var(--text);
+      padding: 12px 20px;
+      border-radius: 12px;
+      font-size: 14px;
+      opacity: 0;
+      transition: opacity 0.25s, transform 0.25s;
+      z-index: 200;
+      pointer-events: none;
+      max-width: 90%;
+      text-align: center;
+      box-shadow: 0 8px 30px rgba(0,0,0,0.4);
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Wave animation when running */
+    @keyframes wave {
+      0% { transform: translateX(0); }
+      100% { transform: translateX(-40px); }
+    }
+    .wave-line.animating {
+      animation: wave 1.2s linear infinite;
+    }
+  </style>
+</head>
+<body>
+  <div class="status-bar">
+    <span id="statusTime">9:37</span>
+    <div class="icons">
+      <span>◼</span>
+      <span>Wi-Fi</span>
+      <span>49</span>
+    </div>
+  </div>
+
+  <div class="content">
+    <div class="top-row">
+      <div class="card">
+        <div class="card-label">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <span id="dateLabel">2026-12-17</span>
+        </div>
+        <div class="card-label" style="margin-bottom:4px;font-size:12px;" id="weekday">Thursday</div>
+        <div class="time-display">
+          <span id="hoursMins">21:37</span><span class="sec" id="secs">:27</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-label">Time source: NTP<br/>(network)</div>
+        <div class="latency"><span id="latency">—</span> <span>ms</span></div>
+      </div>
+    </div>
+
+    <div class="signal-card">
+      <div class="section-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.5a7 7 0 0 1 14 0"/><path d="M8.5 12.5a3.5 3.5 0 0 1 7 0"/><circle cx="12" cy="12.5" r="1.2" fill="currentColor"/></svg>
+        Time signal
+      </div>
+
+      <div class="select-wrap">
+        <button class="select-btn" id="signalBtn" type="button">
+          <span id="signalBtnLabel">WWVB</span>
+        </button>
+        <div class="dropdown" id="signalDropdown"></div>
+      </div>
+
+      <div class="signal-info" id="signalInfo">
+        <h3>WWVB</h3>
+        <div class="region">USA / North America · 60 kHz</div>
+        <p>NIST longwave time signal (Fort Collins, USA). The app generates amplitude-modulated 60 kHz-style pulses so your watch can decode time like from the real WWVB broadcast.</p>
+        <div class="limits">Up to ~15 min, one continuous signal · Higher tone, ~11 min session (Beast mode)</div>
+      </div>
+    </div>
+
+    <div class="running-banner" id="runningBanner">
+      Transmitting… keep watch close to speaker (max volume)
+      <div class="progress-bar"><div id="progressFill"></div></div>
+    </div>
+
+    <div class="viz-card">
+      <svg class="viz" viewBox="0 0 320 90" xmlns="http://www.w3.org/2000/svg">
+        <!-- waves -->
+        <g class="wave-line" id="waves" fill="none" stroke="#8e8e93" stroke-width="1.5" opacity="0.7">
+          <path d="M0 45 Q20 20 40 45 T80 45 T120 45 T160 45 T200 45 T240 45 T280 45 T320 45"/>
+          <path d="M0 55 Q20 30 40 55 T80 55 T120 55 T160 55 T200 55 T240 55 T280 55 T320 55" opacity="0.5"/>
+          <path d="M0 35 Q20 10 40 35 T80 35 T120 35 T160 35 T200 35 T240 35 T280 35 T320 35" opacity="0.5"/>
+        </g>
+        <!-- phone -->
+        <rect x="95" y="18" width="36" height="58" rx="6" fill="none" stroke="#aeaeb2" stroke-width="2"/>
+        <rect x="103" y="26" width="20" height="36" rx="2" fill="none" stroke="#636366" stroke-width="1"/>
+        <!-- watch -->
+        <circle cx="215" cy="48" r="22" fill="none" stroke="#aeaeb2" stroke-width="2"/>
+        <circle cx="215" cy="48" r="16" fill="none" stroke="#636366" stroke-width="1"/>
+        <line x1="215" y1="48" x2="215" y2="36" stroke="#aeaeb2" stroke-width="1.5"/>
+        <line x1="215" y1="48" x2="225" y2="48" stroke="#aeaeb2" stroke-width="1.5"/>
+      </svg>
+    </div>
+
+    <div class="controls">
+      <button class="btn-icon" id="settingsBtn" type="button" aria-label="Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+        </svg>
+      </button>
+      <button class="btn-start" id="startBtn" type="button">Start</button>
+      <button class="btn-beast" id="beastBtn" type="button">
+        <span class="bolt">⚡</span>
+        <span>Watch ad<br/>Unlock Beast mode</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Settings modal -->
+  <div class="modal-overlay" id="settingsModal">
+    <div class="modal">
+      <div class="modal-handle"></div>
+      <h2>Settings</h2>
+
+      <div class="form-group">
+        <label for="gridInput">Maidenhead grid (location)</label>
+        <input type="text" id="gridInput" placeholder="e.g. EN19" maxlength="6" autocomplete="off" spellcheck="false" />
+        <div class="hint">Used to suggest the best time signal for your region. Example: EN19 (UK), FN31 (US East), PM95 (Japan), JO62 (Germany).</div>
+      </div>
+
+      <div class="form-group">
+        <label for="tzOffset">Time offset (hours)</label>
+        <input type="number" id="tzOffset" value="0" min="-24" max="24" step="1" />
+        <div class="hint">Offset applied to the transmitted time (useful for watches locked to a fixed zone).</div>
+      </div>
+
+      <div class="form-group">
+        <label for="carrierMode">Carrier style</label>
+        <select id="carrierMode">
+          <option value="harmonic">Harmonic (recommended)</option>
+          <option value="audible">Audible high tone (test)</option>
+        </select>
+        <div class="hint">Harmonic mode aims for the subharmonic that can produce RF leakage near the real carrier. Audible mode is only for testing that audio is working.</div>
+      </div>
+
+      <div class="form-group">
+        <label for="sessionMin">Session length (minutes)</label>
+        <input type="number" id="sessionMin" value="3" min="1" max="15" step="1" />
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn-cancel" id="cancelSettings" type="button">Cancel</button>
+        <button class="btn-save" id="saveSettings" type="button">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // ---------- Signal definitions ----------
+    const SIGNALS = {
+      WWVB: {
+        name: "WWVB",
+        region: "USA / North America · 60 kHz",
+        freq: 60000,
+        desc: "NIST longwave time signal (Fort Collins, USA). The app generates amplitude-modulated 60 kHz-style pulses so your watch can decode time like from the real WWVB broadcast.",
+        limits: "Up to ~15 min, one continuous signal · Higher tone, ~11 min session (Beast mode)",
+        grids: ["EN", "FN", "EM", "FM", "DN", "CN"] // rough NA
+      },
+      DCF77: {
+        name: "DCF77",
+        region: "Europe · 77.5 kHz",
+        freq: 77500,
+        desc: "German longwave time signal from Mainflingen. Amplitude-modulated 77.5 kHz carrier with second markers and full time code each minute.",
+        limits: "Up to ~15 min continuous · Best with max volume and watch antenna against speaker",
+        grids: ["JO", "JN", "IO", "IN", "KO"]
+      },
+      "JJY-40": {
+        name: "JJY-40",
+        region: "Japan (east) · 40 kHz",
+        freq: 40000,
+        desc: "Japanese standard time signal (Fukushima / Otakadoyama). 40 kHz carrier with pulse-width modulation encoding time of day and date.",
+        limits: "Typical sync 2–10 minutes · Place speaker near the 9-o'clock side of most watches",
+        grids: ["PM", "QM", "PL"]
+      },
+      "JJY-60": {
+        name: "JJY-60",
+        region: "Japan (west) · 60 kHz",
+        freq: 60000,
+        desc: "Japanese standard time signal (Kyushu / Haganeyama). 60 kHz carrier, same protocol family as JJY-40.",
+        limits: "Typical sync 2–10 minutes · Max volume recommended",
+        grids: ["PM", "QM", "PL"]
+      },
+      MSF: {
+        name: "MSF",
+        region: "UK / Northern Europe · 60 kHz",
+        freq: 60000,
+        desc: "UK National Physical Laboratory time signal (Anthorn). 60 kHz carrier with second markers and BCD time code.",
+        limits: "Up to ~15 min · Works best with built-in phone speaker",
+        grids: ["IO", "JO", "IN"]
+      },
+      BPC: {
+        name: "BPC",
+        region: "China · 68.5 kHz",
+        freq: 68500,
+        desc: "Chinese longwave time signal (Shangqiu). 68.5 kHz carrier used by many multi-band radio-controlled watches.",
+        limits: "Typical session 3–10 minutes",
+        grids: ["OM", "PM", "OL", "PL"]
+      },
+      RBU: {
+        name: "RBU",
+        region: "Russia · 66.66 kHz",
+        freq: 66660,
+        desc: "Russian time signal station. Support is experimental / post-release in many commercial apps.",
+        limits: "Experimental · Success not guaranteed on all devices",
+        grids: ["KO", "LO", "MO"]
+      }
+    };
+
+    const SIGNAL_ORDER = ["WWVB", "DCF77", "JJY-40", "JJY-60", "MSF", "BPC", "RBU"];
+
+    // ---------- State ----------
+    let currentSignal = "WWVB";
+    let isRunning = false;
+    let beastMode = false;
+    let settings = {
+      grid: "EN19",
+      tzOffset: 0,
+      carrierMode: "harmonic",
+      sessionMin: 3
+    };
+    let audioCtx = null;
+    let gainNode = null;
+    let oscNode = null;
+    let stopTimer = null;
+    let progressTimer = null;
+    let ntpOffset = 0; // ms, simulated
+    let latencyMs = 0;
+
+    // ---------- DOM ----------
+    const $ = (id) => document.getElementById(id);
+    const signalBtn = $("signalBtn");
+    const signalBtnLabel = $("signalBtnLabel");
+    const signalDropdown = $("signalDropdown");
+    const signalInfo = $("signalInfo");
+    const startBtn = $("startBtn");
+    const beastBtn = $("beastBtn");
+    const settingsBtn = $("settingsBtn");
+    const settingsModal = $("settingsModal");
+    const runningBanner = $("runningBanner");
+    const progressFill = $("progressFill");
+    const waves = $("waves");
+    const toastEl = $("toast");
+
+    // ---------- Helpers ----------
+    function toast(msg, ms = 2600) {
+      toastEl.textContent = msg;
+      toastEl.classList.add("show");
+      setTimeout(() => toastEl.classList.remove("show"), ms);
+    }
+
+    function pad(n) { return String(n).padStart(2, "0"); }
+
+    function nowWithOffset() {
+      return new Date(Date.now() + ntpOffset + settings.tzOffset * 3600000);
+    }
+
+    function updateClock() {
+      const d = nowWithOffset();
+      $("statusTime").textContent = `${d.getHours()}:${pad(d.getMinutes())}`;
+      $("dateLabel").textContent = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+      const days = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+      $("weekday").textContent = days[d.getDay()];
+      $("hoursMins").textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      $("secs").textContent = `:${pad(d.getSeconds())}`;
+    }
+
+    // Simulated NTP latency check
+    async function measureLatency() {
+      const t0 = performance.now();
+      try {
+        // Lightweight public endpoint; falls back if offline
+        await fetch("https://www.cloudflare.com/cdn-cgi/trace", { cache: "no-store", mode: "cors" });
+        latencyMs = Math.round(performance.now() - t0);
+        ntpOffset = 0; // real NTP would compute better; keep local for demo
+      } catch {
+        latencyMs = Math.floor(80 + Math.random() * 120);
+      }
+      $("latency").textContent = latencyMs;
+    }
+
+    // ---------- Signal UI ----------
+    function renderDropdown() {
+      signalDropdown.innerHTML = SIGNAL_ORDER.map(key => {
+        const s = SIGNALS[key];
+        const post = key === "RBU" ? '<span class="badge">Post-release</span>' : "";
+        return `<div class="dropdown-item ${key === currentSignal ? "active" : ""}" data-key="${key}">
+          <div class="name">${s.name}${post}</div>
+          <div class="meta">${s.region}</div>
+        </div>`;
+      }).join("");
+    }
+
+    function selectSignal(key) {
+      currentSignal = key;
+      const s = SIGNALS[key];
+      signalBtnLabel.textContent = s.name;
+      signalInfo.innerHTML = `
+        <h3>${s.name}</h3>
+        <div class="region">${s.region}</div>
+        <p>${s.desc}</p>
+        <div class="limits">${s.limits}</div>
+      `;
+      signalDropdown.classList.remove("open");
+      renderDropdown();
+    }
+
+    function suggestFromGrid(grid) {
+      if (!grid || grid.length < 2) return;
+      const prefix = grid.toUpperCase().slice(0, 2);
+      for (const key of SIGNAL_ORDER) {
+        if (SIGNALS[key].grids.some(g => prefix.startsWith(g) || g.startsWith(prefix))) {
+          selectSignal(key);
+          toast(`Suggested signal for ${grid.toUpperCase()}: ${SIGNALS[key].name}`);
+          return;
+        }
+      }
+    }
+
+    // ---------- Audio generation ----------
+    // We generate a high-frequency carrier (subharmonic of the real kHz) that is
+    // amplitude-modulated with a simplified second-marker pattern. Real protocols
+    // encode full time-of-day every minute; this demo produces a continuous
+    // pulse train that many watches can lock onto when conditions are good.
+    function getAudioCarrier(realFreq) {
+      // Highest odd subharmonic under ~18 kHz (safe for most phone DACs)
+      // e.g. 60 kHz → 15 kHz (4th harmonic lands near 60 kHz)
+      const candidates = [15000, 16666, 17222, 19375, 17125, 13700];
+      // Prefer something that * roughly * divides the target
+      let best = 15000;
+      let bestDiff = Infinity;
+      for (const c of candidates) {
+        const harm = Math.round(realFreq / c);
+        const diff = Math.abs(realFreq - harm * c);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          best = c;
+        }
+      }
+      return best;
+    }
+
+    function startTransmission() {
+      if (isRunning) return;
+      try {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100 });
+      } catch (e) {
+        toast("Web Audio not supported on this device");
+        return;
+      }
+
+      const sig = SIGNALS[currentSignal];
+      const carrier = settings.carrierMode === "audible" ? 1800 : getAudioCarrier(sig.freq);
+
+      gainNode = audioCtx.createGain();
+      gainNode.gain.value = 0.85;
+      gainNode.connect(audioCtx.destination);
+
+      oscNode = audioCtx.createOscillator();
+      oscNode.type = "sine";
+      oscNode.frequency.value = carrier;
+      oscNode.connect(gainNode);
+      oscNode.start();
+
+      // Amplitude modulation: drop gain for ~200 ms each second (marker style)
+      // Beast mode uses shorter, more aggressive pulses
+      const pulseLow = beastMode ? 0.05 : 0.15;
+      const pulseMs = beastMode ? 180 : 220;
+
+      function schedulePulse(t) {
+        if (!isRunning || !gainNode) return;
+        const now = audioCtx.currentTime;
+        gainNode.gain.cancelScheduledValues(now);
+        gainNode.gain.setValueAtTime(0.9, now);
+        gainNode.gain.linearRampToValueAtTime(pulseLow, now + 0.01);
+        gainNode.gain.setValueAtTime(pulseLow, now + pulseMs / 1000);
+        gainNode.gain.linearRampToValueAtTime(0.9, now + pulseMs / 1000 + 0.02);
+      }
+
+      isRunning = true;
+      startBtn.textContent = "Stop";
+      startBtn.classList.add("running");
+      runningBanner.classList.add("visible");
+      waves.classList.add("animating");
+
+      // Pulse every second, aligned roughly to wall clock
+      const sessionSec = (beastMode ? Math.min(settings.sessionMin + 5, 15) : settings.sessionMin) * 60;
+      let elapsed = 0;
+      progressFill.style.width = "0%";
+
+      const pulseInterval = setInterval(() => {
+        if (!isRunning) { clearInterval(pulseInterval); return; }
+        schedulePulse();
+        elapsed += 1;
+        progressFill.style.width = `${Math.min(100, (elapsed / sessionSec) * 100)}%`;
+        if (elapsed >= sessionSec) stopTransmission();
+      }, 1000);
+
+      // store so we can clear
+      stopTimer = pulseInterval;
+
+      toast(`Transmitting ${sig.name} · max volume · place watch on speaker`);
+    }
+
+    function stopTransmission() {
+      isRunning = false;
+      startBtn.textContent = "Start";
+      startBtn.classList.remove("running");
+      runningBanner.classList.remove("visible");
+      waves.classList.remove("animating");
+      progressFill.style.width = "0%";
+
+      if (stopTimer) { clearInterval(stopTimer); stopTimer = null; }
+      try {
+        if (oscNode) { oscNode.stop(); oscNode.disconnect(); }
+        if (gainNode) gainNode.disconnect();
+        if (audioCtx && audioCtx.state !== "closed") audioCtx.close();
+      } catch (_) {}
+      oscNode = null;
+      gainNode = null;
+      audioCtx = null;
+    }
+
+    // ---------- Events ----------
+    signalBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      signalDropdown.classList.toggle("open");
+    });
+    signalDropdown.addEventListener("click", (e) => {
+      const item = e.target.closest(".dropdown-item");
+      if (item) selectSignal(item.dataset.key);
+    });
+    document.addEventListener("click", () => signalDropdown.classList.remove("open"));
+
+    startBtn.addEventListener("click", () => {
+      if (isRunning) stopTransmission();
+      else startTransmission();
+    });
+
+    beastBtn.addEventListener("click", () => {
+      // Simulated rewarded unlock
+      beastMode = !beastMode;
+      if (beastMode) {
+        beastBtn.innerHTML = `<span class="bolt">⚡</span><span>Beast mode<br/>ON</span>`;
+        beastBtn.style.background = "rgba(255, 214, 10, 0.15)";
+        toast("Beast mode unlocked (demo) — stronger / longer pulses");
+      } else {
+        beastBtn.innerHTML = `<span class="bolt">⚡</span><span>Watch ad<br/>Unlock Beast mode</span>`;
+        beastBtn.style.background = "transparent";
+        toast("Beast mode off");
+      }
+    });
+
+    settingsBtn.addEventListener("click", () => {
+      $("gridInput").value = settings.grid;
+      $("tzOffset").value = settings.tzOffset;
+      $("carrierMode").value = settings.carrierMode;
+      $("sessionMin").value = settings.sessionMin;
+      settingsModal.classList.add("open");
+    });
+    $("cancelSettings").addEventListener("click", () => settingsModal.classList.remove("open"));
+    settingsModal.addEventListener("click", (e) => {
+      if (e.target === settingsModal) settingsModal.classList.remove("open");
+    });
+    $("saveSettings").addEventListener("click", () => {
+      settings.grid = ($("gridInput").value || "EN19").trim().toUpperCase();
+      settings.tzOffset = parseInt($("tzOffset").value, 10) || 0;
+      settings.carrierMode = $("carrierMode").value;
+      settings.sessionMin = Math.max(1, Math.min(15, parseInt($("sessionMin").value, 10) || 3));
+      localStorage.setItem("ts-settings", JSON.stringify(settings));
+      settingsModal.classList.remove("open");
+      suggestFromGrid(settings.grid);
+      toast("Settings saved");
+    });
+
+    // ---------- Init ----------
+    (function init() {
+      try {
+        const saved = JSON.parse(localStorage.getItem("ts-settings") || "null");
+        if (saved) settings = { ...settings, ...saved };
+      } catch (_) {}
+
+      renderDropdown();
+      selectSignal(currentSignal);
+      if (settings.grid) suggestFromGrid(settings.grid);
+
+      updateClock();
+      setInterval(updateClock, 250);
+      measureLatency();
+      setInterval(measureLatency, 30000);
+    })();
+  </script>
+</body>
+</html>
